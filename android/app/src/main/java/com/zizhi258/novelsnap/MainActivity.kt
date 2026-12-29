@@ -34,8 +34,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMainFacesHint: TextView
     private lateinit var chipMainPlanFast: TextView
     private lateinit var chipMainPlanDetail: TextView
+    private lateinit var tvMainTemplateDesc: TextView
     private lateinit var faceAdapter: FaceGridAdapter
     private lateinit var quickWeightViews: List<Pair<Float, TextView>>
+    private lateinit var templateViews: List<Triple<String, String, TextView>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,12 +53,19 @@ class MainActivity : AppCompatActivity() {
         tvMainFacesHint = findViewById(R.id.tvMainFacesHint)
         chipMainPlanFast = findViewById(R.id.chipMainPlanFast)
         chipMainPlanDetail = findViewById(R.id.chipMainPlanDetail)
+        tvMainTemplateDesc = findViewById(R.id.tvMainTemplateDesc)
 
         quickWeightViews = listOf(
             0.5f to findViewById(R.id.qwMain05),
             0.7f to findViewById(R.id.qwMain07),
             0.85f to findViewById(R.id.qwMain085),
             1.0f to findViewById(R.id.qwMain10),
+        )
+        templateViews = listOf(
+            Triple("standard", "标准剧情（柏宝绘默认：唯一景别 + 忠于正文 + 精细补全）", findViewById(R.id.tplMainStandard)),
+            Triple("cinematic", "电影镜头（柏宝绘内置：机位纵深 + 戏剧光影 + 根治站桩）", findViewById(R.id.tplMainCinematic)),
+            Triple("nsfw", "涩图特化（柏宝绘内置：半褪遮掩 + 失态神态 + 反委婉化）", findViewById(R.id.tplMainNsfw)),
+            Triple("pov_allure", "POV 暧昧（第一人称近距互动 + 眼神拉扯 + 冷白皮精修）", findViewById(R.id.tplMainPov)),
         )
 
         etServerUrl.setText(Prefs.getServerUrl(this))
@@ -75,6 +84,7 @@ class MainActivity : AppCompatActivity() {
 
         bindActions()
         refreshPlanChips()
+        refreshTemplateChips()
         refreshWeightUi(Prefs.getFaceWeight(this))
         refreshSummary()
         refreshOverlayPermissionBadge()
@@ -90,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshOverlayPermissionBadge()
         refreshPlanChips()
+        refreshTemplateChips()
         refreshWeightUi(Prefs.getFaceWeight(this))
         faceAdapter.setSelected(Prefs.getFaceLora(this))
         refreshSummary()
@@ -182,6 +193,25 @@ class MainActivity : AppCompatActivity() {
                 refreshWeightUi(w)
                 refreshSummary()
             }
+        }
+
+        for ((id, _, view) in templateViews) {
+            view.setOnClickListener {
+                Prefs.setTemplate(this, id)
+                refreshTemplateChips()
+            }
+        }
+    }
+
+    private fun refreshTemplateChips() {
+        val current = Prefs.getTemplate(this)
+        for ((id, desc, tv) in templateViews) {
+            val active = id == current
+            tv.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            tv.setTextColor(
+                if (active) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this, R.color.ns_text_secondary)
+            )
+            if (active) tvMainTemplateDesc.text = "当前模板：$desc"
         }
     }
 

@@ -312,6 +312,12 @@ class OverlayService : Service() {
             0.85f to view.findViewById<TextView>(R.id.qw085),
             1.0f to view.findViewById<TextView>(R.id.qw10),
         )
+        val templateChips = listOf(
+            "standard" to view.findViewById<TextView>(R.id.tplOvStandard),
+            "cinematic" to view.findViewById<TextView>(R.id.tplOvCinematic),
+            "nsfw" to view.findViewById<TextView>(R.id.tplOvNsfw),
+            "pov_allure" to view.findViewById<TextView>(R.id.tplOvPov),
+        )
 
         val chipPlanFast = view.findViewById<TextView>(R.id.chipPlanFast)
         val chipPlanDetail = view.findViewById<TextView>(R.id.chipPlanDetail)
@@ -382,6 +388,25 @@ class OverlayService : Service() {
             tv.setOnClickListener {
                 Prefs.setFaceWeight(this, preset)
                 updateWeightUi(preset)
+            }
+        }
+
+        // 提示词模板胶囊
+        fun updateTemplateUi() {
+            val cur = Prefs.getTemplate(this)
+            for ((id, tv) in templateChips) {
+                val on = id == cur
+                tv.setBackgroundResource(if (on) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                tv.setTextColor(
+                    if (on) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this, R.color.ns_text_secondary)
+                )
+            }
+        }
+        updateTemplateUi()
+        for ((id, tv) in templateChips) {
+            tv.setOnClickListener {
+                Prefs.setTemplate(this, id)
+                updateTemplateUi()
             }
         }
 
@@ -503,16 +528,17 @@ class OverlayService : Service() {
                 return
             }
             val plan = Prefs.getPlan(this)
+            val template = Prefs.getTemplate(this)
             val faceFile = Prefs.getFaceLora(this)
             val weight = Prefs.getFaceWeight(this)
 
             setFaceGridVisible(false)
             setGeneratingUi(true)
-            tvStatus.text = "正在提交本机 ComfyUI（${if (plan == "detail") "方案B 精修" else "方案A 极速"}）…"
+            tvStatus.text = "正在提交本机 ComfyUI（${if (plan == "detail") "方案B 精修" else "方案A 极速"} · $template）…"
 
             ioExecutor.execute {
                 try {
-                    val res = ApiClient.generate(base, excerpt, plan, faceFile, weight)
+                    val res = ApiClient.generate(base, excerpt, plan, template, faceFile, weight)
                     latestImageBytes = res.bytes
                     latestBitmap = res.bitmap
                     mainHandler.post {

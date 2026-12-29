@@ -10,6 +10,8 @@ import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from prompt_templates import get_template, list_templates
+
 try:
     from PIL import Image
 except ImportError:
@@ -78,21 +80,23 @@ def load_faces(cfg):
     return out
 
 
-def refine_prompt_with_llm(excerpt: str, cfg: dict) -> str:
+def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
+    tpl = get_template(template_id)
     llm = cfg.get("llm") or {}
     if not llm.get("enabled") or not llm.get("base_url") or not llm.get("model"):
-        prefix = (cfg.get("default_style_prefix") or "").strip()
+        prefix = (tpl.get("direct_prefix") or cfg.get("default_style_prefix") or "").strip()
         return f"{prefix} {excerpt.strip()}".strip()
 
     url = llm["base_url"].rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if llm.get("api_key"):
         headers["Authorization"] = f"Bearer {llm['api_key']}"
+    system_prompt = tpl.get("system_prompt") or llm.get("system_prompt", "")
     payload = {
         "model": llm["model"],
-        "temperature": 0.6,
+        "temperature": 0.65,
         "messages": [
-            {"role": "system", "content": llm.get("system_prompt", "")},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": excerpt.strip()},
         ],
     }
@@ -233,8 +237,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 "comfyui_ready": comfy_ok,
                 "faces_count": len(load_faces(cfg)),
                 "plans": list((cfg.get("workflows") or {}).keys()),
+                "templates": list_templates(),
                 "llm_enabled": bool((cfg.get("llm") or {}).get("enabled")),
             })
+            return
+
+        if parsed.path == "/api/templates":
+            self._send_json({"templates": list_templates()})
             return
 
         if parsed.path == "/api/faces":
@@ -273,13 +282,14 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return
 
             plan = str(body.get("plan", "fast")).strip() or "fast"
+            template_id = str(body.get("template", cfg.get("default_template", "standard"))).strip() or "standard"
             face_lora = str(body.get("face_lora", "")).strip()
             face_weight = float(body.get("face_weight", 0.7))
             face_weight = max(0.0, min(2.0, round(face_weight, 2)))
             seed = int(body.get("seed") or random.randint(1, 2**31 - 1))
             use_llm = bool(body.get("use_llm", True))
 
-            prompt_text = refine_prompt_with_llm(text, cfg) if use_llm else text
+            prompt_text = refine_prompt_with_llm(text, template_id, cfg) if use_llm else text
             img_bytes, mime, elapsed = run_comfy_generation(
                 prompt_text=prompt_text,
                 plan=plan,
@@ -294,6 +304,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 {
                     "X-NovelSnap-Elapsed": str(elapsed),
                     "X-NovelSnap-Seed": str(seed),
+                    "X-NovelSnap-Template": template_id,
                     "X-NovelSnap-FaceLora": face_lora or "random",
                     "X-NovelSnap-Prompt": urllib.parse.quote(prompt_text[:300]),
                 },

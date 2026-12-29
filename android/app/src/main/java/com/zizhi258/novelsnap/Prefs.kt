@@ -8,6 +8,7 @@ object Prefs {
     private const val KEY_PLAN = "plan"
     private const val KEY_FACE_LORA = "face_lora"
     private const val KEY_FACE_WEIGHT = "face_weight"
+    private const val KEY_TEMPLATE = "prompt_template"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -34,5 +35,11 @@ object Prefs {
 
     fun setFaceWeight(ctx: Context, weight: Float) {
         sp(ctx).edit().putFloat(KEY_FACE_WEIGHT, weight).apply()
+    }
+
+    fun getTemplate(ctx: Context): String = sp(ctx).getString(KEY_TEMPLATE, "standard") ?: "standard"
+
+    fun setTemplate(ctx: Context, template: String) {
+        sp(ctx).edit().putString(KEY_TEMPLATE, template).apply()
     }
 }

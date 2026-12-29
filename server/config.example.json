@@ -7,12 +7,11 @@
     "detail": "..\\workflows\\Krea2_Detail_Portrait_API.json",
     "fast": "..\\workflows\\Krea2_Fast_VSR_Portrait_API.json"
   },
-  "default_style_prefix": "高端商业人像精修质感，18岁清纯幼态中国少女，冷白皮通透无瑕柔焦肤质，清澈大眼与自然卧蚕，轻薄空气碎发，柔和均匀的自然漫射平光，肤色白皙通透不发黄，清晰发丝与细腻肌肤微纹理，85mm人像极浅景深。",
+  "default_template": "standard",
   "llm": {
     "enabled": false,
     "base_url": "http://127.0.0.1:11434/v1",
     "api_key": "",
-    "model": "qwen2.5:7b",
-    "system_prompt": "你是小说画面导演。根据用户选中的小说片段，提炼出一段适合 Krea 2 模型的中文自然语言单镜头画面描述（100~180字）：保留人物穿搭、神态、动作、场景与暧昧/情绪氛围，去掉抽象心理和对话引号，强调冷白皮幼态精致商业人像精修质感、柔和自然漫射平光与极浅景深。只输出画面描述本身，不要任何解释。"
+    "model": "qwen2.5:7b"
   }
 }

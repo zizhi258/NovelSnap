@@ -96,6 +96,7 @@ object ApiClient {
         baseUrl: String,
         excerpt: String,
         plan: String,
+        template: String,
         faceLora: String,
         faceWeight: Float,
     ): GeneratedImage {
@@ -106,6 +107,7 @@ object ApiClient {
             val body = JSONObject().apply {
                 put("text", excerpt)
                 put("plan", plan)
+                put("template", template)
                 put("face_lora", faceLora)
                 put("face_weight", faceWeight.toDouble())
                 put("use_llm", true)
