@@ -139,6 +139,53 @@ def load_models(cfg):
     return models, default_model
 
 
+REFUSAL_MARKERS = (
+    "抱歉",
+    "对不起",
+    "我无法",
+    "我不能",
+    "无法生成",
+    "不能生成",
+    "无法按要求",
+    "无法将这段",
+    "未成年",
+    "露骨性行为",
+    "显式性器官",
+    "作为人工智能",
+    "作为一个AI",
+    "I cannot",
+    "I'm sorry",
+    "I am sorry",
+    "I can't",
+)
+
+
+def _clean_llm_output(raw_text: str, fallback: str) -> tuple[str, bool]:
+    """
+    Strip apology/refusal wrappers if the LLM partially refused, or fall back cleanly
+    to local uncensored direct_prefix + excerpt so refusal text NEVER enters ComfyUI.
+    Returns (cleaned_prompt, was_refused).
+    """
+    text = (raw_text or "").strip()
+    if not text:
+        return fallback, True
+
+    head = text[:160]
+    has_refusal = any(m in head for m in REFUSAL_MARKERS)
+    if not has_refusal:
+        return text, False
+
+    # If the LLM refused in paragraph 1 and wrote a usable scene description in later paragraphs:
+    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    if len(paras) >= 2:
+        tail = "\n".join(paras[1:]).strip()
+        if len(tail) >= 45 and not any(m in tail[:120] for m in REFUSAL_MARKERS):
+            return tail, True
+
+    # Pure refusal -> never send apology text to ComfyUI; fall back to local uncensored direct prompt
+    return fallback, True
+
+
 def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     tpl = get_template(template_id)
     llm = cfg.get("llm") or {}
@@ -183,10 +230,13 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     try:
         with opener.open(req, timeout=45) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        text = (data["choices"][0]["message"].get("content") or "").strip()
-        if text:
-            print(f"[NovelSnap LLM] ({llm['model']} / {template_id}) -> {text[:120]}", flush=True)
-            return text
+        raw = (data["choices"][0]["message"].get("content") or "").strip()
+        cleaned, refused = _clean_llm_output(raw, fallback)
+        if refused:
+            print(f"[NovelSnap LLM] Refusal detected & intercepted! Clean/fallback -> {cleaned[:120]}", flush=True)
+        else:
+            print(f"[NovelSnap LLM] ({llm['model']} / {template_id}) -> {cleaned[:120]}", flush=True)
+        return cleaned
     except Exception as e:
         print(f"[NovelSnap LLM] fallback to direct_prefix due to error: {e}", flush=True)
     return fallback
