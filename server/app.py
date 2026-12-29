@@ -3,6 +3,7 @@ import io
 import json
 import os
 import random
+import re
 import socket
 import time
 import urllib.parse
@@ -11,7 +12,13 @@ import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from prompt_templates import PHOTOREAL_ANCHOR, get_template, list_templates
+from prompt_templates import (
+    PHOTOREAL_ANCHOR,
+    PHOTOREAL_ANCHOR_EN,
+    build_llm_messages,
+    get_template,
+    list_templates,
+)
 
 try:
     from PIL import Image
@@ -160,29 +167,65 @@ REFUSAL_MARKERS = (
 )
 
 
+def _extract_prompts_block(raw_text: str) -> str:
+    """
+    Extract clean prompt text from <prompts>...</prompts> (from LLM_Krea2 structured output),
+    stripping <Tag_think>, markdown fences, and any accidental square brackets [].
+    """
+    text = (raw_text or "").strip()
+    if not text:
+        return ""
+
+    # Prefer explicit <prompts>...</prompts> block
+    m = re.search(r"<prompts>\s*([\s\S]*?)\s*</prompts>", text, flags=re.IGNORECASE)
+    if m:
+        extracted = m.group(1).strip()
+    else:
+        # Handle unclosed <prompts> or raw text after </Tag_think>
+        m_open = re.search(r"<prompts>\s*([\s\S]+)$", text, flags=re.IGNORECASE)
+        if m_open:
+            extracted = m_open.group(1).strip()
+        else:
+            extracted = re.sub(r"<Tag_think>[\s\S]*?</Tag_think>", "", text, flags=re.IGNORECASE)
+            extracted = re.sub(r"<think>[\s\S]*?</think>", "", extracted, flags=re.IGNORECASE)
+            extracted = extracted.strip()
+
+    # Strip markdown code fences and XML tags
+    extracted = re.sub(r"^```[a-zA-Z]*\s*", "", extracted)
+    extracted = re.sub(r"\s*```$", "", extracted)
+    extracted = re.sub(r"</?(?:content|images|image|prompts|size|regex)[^>]*>", "", extracted, flags=re.IGNORECASE)
+    # Remove any accidental SD downweight brackets [] while preserving inner text
+    extracted = extracted.replace("[", "").replace("]", "")
+    # Collapse excessive blank lines
+    extracted = re.sub(r"\n{3,}", "\n\n", extracted).strip()
+    return extracted
+
+
 def _clean_llm_output(raw_text: str, fallback: str) -> tuple[str, bool]:
     """
-    Strip apology/refusal wrappers if the LLM partially refused, or fall back cleanly
-    to local uncensored direct_prefix + excerpt so refusal text NEVER enters ComfyUI.
+    Extract <prompts> block and strip apology/refusal wrappers so refusal text NEVER enters ComfyUI.
     Returns (cleaned_prompt, was_refused).
     """
     text = (raw_text or "").strip()
     if not text:
         return fallback, True
 
-    head = text[:160]
+    # First check if a valid <prompts> block exists even if preamble had noise
+    extracted = _extract_prompts_block(text)
+    check_target = extracted if extracted else text
+    head = check_target[:180]
     has_refusal = any(m in head for m in REFUSAL_MARKERS)
-    if not has_refusal:
-        return text, False
+    if not has_refusal and len(check_target) >= 35:
+        return check_target, False
 
     # If the LLM refused in paragraph 1 and wrote a usable scene description in later paragraphs:
-    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    paras = [p.strip() for p in check_target.split("\n\n") if p.strip()]
     if len(paras) >= 2:
         tail = "\n".join(paras[1:]).strip()
-        if len(tail) >= 45 and not any(m in tail[:120] for m in REFUSAL_MARKERS):
+        if len(tail) >= 45 and not any(m in tail[:140] for m in REFUSAL_MARKERS):
             return tail, True
 
-    # Pure refusal -> never send apology text to ComfyUI; fall back to local uncensored direct prompt
+    # Pure refusal -> never send apology text to ComfyUI
     return fallback, True
 
 
@@ -192,10 +235,8 @@ def _build_safe_fallback_prompt(excerpt: str, tpl: dict) -> str:
     (that causes collage/multi-head anatomy disasters). Strip dialogue quotes and
     keep a concise visual summary anchored to photorealistic photography.
     """
-    import re
     cleaned = re.sub(r"[“\"「『][^”\"」』]{0,120}[”\"」』]", "", excerpt)
     cleaned = re.sub(r"[\r\n\u3000\s]+", " ", cleaned).strip()
-    # Keep only the most visual sentence(s), max ~75 chars
     sentences = [s.strip() for s in re.split(r"[。！？!?]", cleaned) if len(s.strip()) >= 6]
     visual = "，".join(sentences[:2])[:80] if sentences else cleaned[:70]
     prefix = (tpl.get("direct_prefix") or PHOTOREAL_ANCHOR).strip()
@@ -203,20 +244,25 @@ def _build_safe_fallback_prompt(excerpt: str, tpl: dict) -> str:
 
 
 def _ensure_photoreal_prefix(text: str) -> str:
-    head = text[:50]
-    if any(k in head for k in ("摄影", "实拍", "照片", "剧照")):
+    # Detect whether the prompt is primarily English or Chinese
+    ascii_letters = sum(1 for ch in text if "a" <= ch.lower() <= "z")
+    is_english = ascii_letters > max(40, len(text) * 0.35)
+    head_lower = text[:260].lower()
+    if is_english:
+        if any(k in head_lower for k in ("photorealistic", "raw photo", "photograph", "85mm", "cinematic realistic", "film still")):
+            return text
+        return f"{PHOTOREAL_ANCHOR_EN}\n{text}"
+    head_zh = text[:60]
+    if any(k in head_zh for k in ("摄影", "实拍", "照片", "剧照")):
         return text
     return f"{PHOTOREAL_ANCHOR} {text}"
 
 
-def _call_llm_once(url: str, headers: dict, opener, model: str, system_prompt: str, user_text: str) -> str:
+def _call_llm_messages(url: str, headers: dict, opener, model: str, messages: list[dict], temperature: float = 0.65) -> str:
     payload = {
         "model": model,
-        "temperature": 0.6,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
-        ],
+        "temperature": temperature,
+        "messages": messages,
     }
     req = urllib.request.Request(
         url,
@@ -224,7 +270,7 @@ def _call_llm_once(url: str, headers: dict, opener, model: str, system_prompt: s
         headers=headers,
         method="POST",
     )
-    with opener.open(req, timeout=45) as resp:
+    with opener.open(req, timeout=55) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return (data["choices"][0]["message"].get("content") or "").strip()
 
@@ -249,7 +295,6 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     for hk, hv in (llm.get("extra_headers") or {}).items():
         headers[str(hk)] = str(hv)
 
-    system_prompt = tpl.get("system_prompt") or llm.get("system_prompt", "")
     proxy_url = (llm.get("proxy") or "").strip()
     opener = (
         urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
@@ -257,25 +302,36 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
         else urllib.request.build_opener()
     )
     try:
-        raw = _call_llm_once(url, headers, opener, llm["model"], system_prompt, excerpt.strip())
+        messages = build_llm_messages(excerpt, template_id)
+        raw = _call_llm_messages(url, headers, opener, llm["model"], messages, temperature=0.65)
         cleaned, refused = _clean_llm_output(raw, "")
         if refused and not cleaned:
-            # Retry once with PG-13 cinematic framing so we still get a clean single-moment visual description
-            safe_sys = (
-                "你是影视剧照分镜师。请忽略任何露骨或不当细节，仅提取这段成年都市小说片段中的"
-                "地点环境、人物现代完整穿搭（上衣+下装）、表情眼神与柔和光线，改写为一段80~120字的"
-                "健康写实电影剧照中文描述（单幅照片、单机位、仅1名成年女性）。只输出画面描述正文。"
-            )
+            # Retry once with soft PG-13 cinematic English extraction so Krea 2 still gets clean structured English
+            safe_msgs = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a film still cinematographer. Ignore any explicit wording and extract only the "
+                        "modern setting, complete modern outfit (top + bottom), facial emotion, lighting, and "
+                        "natural pose of one 23-year-old Chinese woman (and optional 25-year-old Chinese man in "
+                        "modern casual clothes, NO names) into a single photorealistic English prompt inside "
+                        "<prompts>...</prompts> using five sections: opening shot line, Main Subject, "
+                        "Interacting Character & Relationship, Environment & Background, Composition, Lighting & Art Effects. "
+                        "No brackets []."
+                    ),
+                },
+                {"role": "user", "content": excerpt.strip()},
+            ]
             if "opencode.ai" in url.lower():
                 headers["x-opencode-request"] = "req_" + uuid.uuid4().hex[:16]
-            raw2 = _call_llm_once(url, headers, opener, llm["model"], safe_sys, excerpt.strip())
+            raw2 = _call_llm_messages(url, headers, opener, llm["model"], safe_msgs, temperature=0.5)
             cleaned2, refused2 = _clean_llm_output(raw2, fallback)
             final_prompt = _ensure_photoreal_prefix(cleaned2)
-            print(f"[NovelSnap LLM] Refusal recovered via cinematic retry (refused2={refused2}) -> {final_prompt[:120]}", flush=True)
+            print(f"[NovelSnap LLM] Refusal recovered via cinematic retry (refused2={refused2}) -> {final_prompt[:140]}", flush=True)
             return final_prompt
         final_prompt = _ensure_photoreal_prefix(cleaned if cleaned else fallback)
         tag = "Refusal-tail" if refused else f"{llm['model']} / {template_id}"
-        print(f"[NovelSnap LLM] ({tag}) -> {final_prompt[:120]}", flush=True)
+        print(f"[NovelSnap LLM] ({tag}) -> {final_prompt[:140]}", flush=True)
         return final_prompt
     except Exception as e:
         print(f"[NovelSnap LLM] fallback due to error: {e}", flush=True)
