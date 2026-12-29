@@ -81,6 +81,64 @@ def load_faces(cfg):
     return out
 
 
+def _get_default_workflow_model(cfg) -> str:
+    wf_map = cfg.get("workflows") or {}
+    wf_rel = wf_map.get("detail") or wf_map.get("fast")
+    if not wf_rel:
+        return ""
+    try:
+        with open(resolve_path(wf_rel), "r", encoding="utf-8") as f:
+            wf = json.load(f)
+        for node in wf.values():
+            if isinstance(node, dict) and node.get("class_type") == "UNETLoader":
+                return str((node.get("inputs") or {}).get("unet_name") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def _format_model_label(unet_name: str) -> str:
+    base = os.path.basename(unet_name.replace("\\", "/"))
+    stem = os.path.splitext(base)[0]
+    for suffix in ("_int8_convrot", "-int8_convrot", "_int8", "_nvfp4", "-nvfp4"):
+        stem = stem.replace(suffix, "")
+    return stem
+
+
+def load_models(cfg):
+    """Fetch Krea 2 UNET base models live from ComfyUI /object_info/UNETLoader."""
+    comfy_url = (cfg.get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    default_model = _get_default_workflow_model(cfg)
+    raw_names = []
+    try:
+        with urllib.request.urlopen(f"{comfy_url}/object_info/UNETLoader", timeout=4) as r:
+            info = json.loads(r.read().decode("utf-8"))
+        spec = info.get("UNETLoader", {}).get("input", {}).get("required", {}).get("unet_name", [])
+        if spec and isinstance(spec[0], list):
+            raw_names = [str(x) for x in spec[0]]
+    except Exception:
+        pass
+
+    krea_names = [n for n in raw_names if "krea2" in n.lower() and n.lower().endswith((".safetensors", ".gguf", ".ckpt"))]
+    if default_model and default_model not in krea_names:
+        krea_names.insert(0, default_model)
+    elif default_model in krea_names:
+        krea_names.remove(default_model)
+        krea_names.insert(0, default_model)
+
+    models = []
+    for name in krea_names:
+        norm_lower = name.lower()
+        quant = "NVFP4" if "nvfp4" in norm_lower else ("INT8" if "int8" in norm_lower else "BF16/FP8")
+        models.append({
+            "id": name,
+            "label": _format_model_label(name),
+            "quant": quant,
+            "is_default": name == default_model,
+        })
+    return models, default_model
+
+
 def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     tpl = get_template(template_id)
     llm = cfg.get("llm") or {}
@@ -134,7 +192,15 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     return fallback
 
 
-def run_comfy_generation(prompt_text: str, plan: str, face_lora: str, face_weight: float, seed: int, cfg: dict):
+def run_comfy_generation(
+    prompt_text: str,
+    plan: str,
+    face_lora: str,
+    face_weight: float,
+    seed: int,
+    cfg: dict,
+    unet_model: str = "",
+):
     wf_map = cfg.get("workflows") or {}
     wf_rel = wf_map.get(plan) or wf_map.get("detail") or wf_map.get("fast")
     if not wf_rel:
@@ -155,6 +221,15 @@ def run_comfy_generation(prompt_text: str, plan: str, face_lora: str, face_weigh
             "%face_lora_weight%": float(face_weight),
         },
     )
+
+    used_model = ""
+    override_model = (unet_model or "").strip()
+    for node in wf.values():
+        if isinstance(node, dict) and node.get("class_type") == "UNETLoader":
+            inputs = node.setdefault("inputs", {})
+            if override_model and override_model.lower() != "default":
+                inputs["unet_name"] = override_model
+            used_model = str(inputs.get("unet_name") or "")
 
     req = urllib.request.Request(
         f"{comfy_url}/prompt",
@@ -209,7 +284,7 @@ def run_comfy_generation(prompt_text: str, plan: str, face_lora: str, face_weigh
         out_bytes = buf.getvalue()
         mime = "image/jpeg"
 
-    return out_bytes, mime, round(time.time() - t0, 2)
+    return out_bytes, mime, round(time.time() - t0, 2), used_model
 
 
 class GatewayHandler(BaseHTTPRequestHandler):
@@ -284,6 +359,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._send_json({"faces": load_faces(cfg)})
             return
 
+        if parsed.path == "/api/models":
+            models, default_model = load_models(cfg)
+            self._send_json({"models": models, "default_model": default_model})
+            return
+
         if parsed.path.startswith("/api/preview/"):
             name = os.path.basename(urllib.parse.unquote(parsed.path[len("/api/preview/"):]))
             preview_dir = cfg.get("preview_dir", "")
@@ -322,15 +402,17 @@ class GatewayHandler(BaseHTTPRequestHandler):
             face_weight = max(0.0, min(2.0, round(face_weight, 2)))
             seed = int(body.get("seed") or random.randint(1, 2**31 - 1))
             use_llm = bool(body.get("use_llm", True))
+            unet_model = str(body.get("unet_model") or body.get("model") or "").strip()
 
             prompt_text = refine_prompt_with_llm(text, template_id, cfg) if use_llm else text
-            img_bytes, mime, elapsed = run_comfy_generation(
+            img_bytes, mime, elapsed, used_model = run_comfy_generation(
                 prompt_text=prompt_text,
                 plan=plan,
                 face_lora=face_lora,
                 face_weight=face_weight,
                 seed=seed,
                 cfg=cfg,
+                unet_model=unet_model,
             )
             self._send_bytes(
                 img_bytes,
@@ -340,6 +422,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     "X-NovelSnap-Seed": str(seed),
                     "X-NovelSnap-Template": template_id,
                     "X-NovelSnap-FaceLora": face_lora or "random",
+                    "X-NovelSnap-Model": urllib.parse.quote(used_model),
                     "X-NovelSnap-Prompt": urllib.parse.quote(prompt_text[:300]),
                 },
             )
