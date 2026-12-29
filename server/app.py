@@ -11,7 +11,7 @@ import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from prompt_templates import get_template, list_templates
+from prompt_templates import PHOTOREAL_ANCHOR, get_template, list_templates
 
 try:
     from PIL import Image
@@ -186,10 +186,53 @@ def _clean_llm_output(raw_text: str, fallback: str) -> tuple[str, bool]:
     return fallback, True
 
 
+def _build_safe_fallback_prompt(excerpt: str, tpl: dict) -> str:
+    """
+    Never dump 300+ chars of raw dialogue / multi-step novel prose into Krea 2
+    (that causes collage/multi-head anatomy disasters). Strip dialogue quotes and
+    keep a concise visual summary anchored to photorealistic photography.
+    """
+    import re
+    cleaned = re.sub(r"[“\"「『][^”\"」』]{0,120}[”\"」』]", "", excerpt)
+    cleaned = re.sub(r"[\r\n\u3000\s]+", " ", cleaned).strip()
+    # Keep only the most visual sentence(s), max ~75 chars
+    sentences = [s.strip() for s in re.split(r"[。！？!?]", cleaned) if len(s.strip()) >= 6]
+    visual = "，".join(sentences[:2])[:80] if sentences else cleaned[:70]
+    prefix = (tpl.get("direct_prefix") or PHOTOREAL_ANCHOR).strip()
+    return f"{prefix} {visual}".strip()
+
+
+def _ensure_photoreal_prefix(text: str) -> str:
+    head = text[:50]
+    if any(k in head for k in ("摄影", "实拍", "照片", "剧照")):
+        return text
+    return f"{PHOTOREAL_ANCHOR} {text}"
+
+
+def _call_llm_once(url: str, headers: dict, opener, model: str, system_prompt: str, user_text: str) -> str:
+    payload = {
+        "model": model,
+        "temperature": 0.6,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
+        ],
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with opener.open(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return (data["choices"][0]["message"].get("content") or "").strip()
+
+
 def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     tpl = get_template(template_id)
     llm = cfg.get("llm") or {}
-    fallback = f"{(tpl.get('direct_prefix') or cfg.get('default_style_prefix') or '').strip()} {excerpt.strip()}".strip()
+    fallback = _build_safe_fallback_prompt(excerpt, tpl)
     if not llm.get("enabled") or not llm.get("base_url") or not llm.get("model"):
         return fallback
 
@@ -207,20 +250,6 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
         headers[str(hk)] = str(hv)
 
     system_prompt = tpl.get("system_prompt") or llm.get("system_prompt", "")
-    payload = {
-        "model": llm["model"],
-        "temperature": 0.65,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": excerpt.strip()},
-        ],
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
     proxy_url = (llm.get("proxy") or "").strip()
     opener = (
         urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
@@ -228,17 +257,28 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
         else urllib.request.build_opener()
     )
     try:
-        with opener.open(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        raw = (data["choices"][0]["message"].get("content") or "").strip()
-        cleaned, refused = _clean_llm_output(raw, fallback)
-        if refused:
-            print(f"[NovelSnap LLM] Refusal detected & intercepted! Clean/fallback -> {cleaned[:120]}", flush=True)
-        else:
-            print(f"[NovelSnap LLM] ({llm['model']} / {template_id}) -> {cleaned[:120]}", flush=True)
-        return cleaned
+        raw = _call_llm_once(url, headers, opener, llm["model"], system_prompt, excerpt.strip())
+        cleaned, refused = _clean_llm_output(raw, "")
+        if refused and not cleaned:
+            # Retry once with PG-13 cinematic framing so we still get a clean single-moment visual description
+            safe_sys = (
+                "你是影视剧照分镜师。请忽略任何露骨或不当细节，仅提取这段成年都市小说片段中的"
+                "地点环境、人物现代完整穿搭（上衣+下装）、表情眼神与柔和光线，改写为一段80~120字的"
+                "健康写实电影剧照中文描述（单幅照片、单机位、仅1名成年女性）。只输出画面描述正文。"
+            )
+            if "opencode.ai" in url.lower():
+                headers["x-opencode-request"] = "req_" + uuid.uuid4().hex[:16]
+            raw2 = _call_llm_once(url, headers, opener, llm["model"], safe_sys, excerpt.strip())
+            cleaned2, refused2 = _clean_llm_output(raw2, fallback)
+            final_prompt = _ensure_photoreal_prefix(cleaned2)
+            print(f"[NovelSnap LLM] Refusal recovered via cinematic retry (refused2={refused2}) -> {final_prompt[:120]}", flush=True)
+            return final_prompt
+        final_prompt = _ensure_photoreal_prefix(cleaned if cleaned else fallback)
+        tag = "Refusal-tail" if refused else f"{llm['model']} / {template_id}"
+        print(f"[NovelSnap LLM] ({tag}) -> {final_prompt[:120]}", flush=True)
+        return final_prompt
     except Exception as e:
-        print(f"[NovelSnap LLM] fallback to direct_prefix due to error: {e}", flush=True)
+        print(f"[NovelSnap LLM] fallback due to error: {e}", flush=True)
     return fallback
 
 
