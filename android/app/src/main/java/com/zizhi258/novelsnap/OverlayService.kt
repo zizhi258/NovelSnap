@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
@@ -169,8 +170,8 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
                     if (!moved) {
-                        val clip = readClipboardText()
-                        openPanel(initialText = clip)
+                        // Android 10+ 必须在悬浮面板挂载并获取窗口焦点后才能读取剪贴板
+                        openPanel(initialText = "", autoPasteClipboard = true)
                     } else {
                         snapBubbleToEdge(view, params)
                     }
@@ -247,7 +248,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun openPanel(initialText: String) {
+    private fun openPanel(initialText: String, autoPasteClipboard: Boolean = false) {
         if (panelView != null) {
             val et = panelView?.findViewById<EditText>(R.id.etExcerpt)
             if (initialText.isNotBlank()) et?.setText(initialText)
@@ -561,13 +562,17 @@ class OverlayService : Service() {
         btnRegenerate.setOnClickListener { triggerGenerate() }
         btnCollapse.setOnClickListener { removePanel() }
         btnPasteClip.setOnClickListener {
-            val clip = readClipboardText()
-            if (clip.isNotBlank()) {
-                etExcerpt.setText(clip)
-                tvStatus.text = "已贴入剪贴板正文"
-            } else {
-                tvStatus.text = "剪贴板为空"
-            }
+            view.requestFocus()
+            etExcerpt.requestFocus()
+            mainHandler.postDelayed({
+                val clip = readClipboardText()
+                if (clip.isNotBlank()) {
+                    etExcerpt.setText(clip)
+                    tvStatus.text = "已贴入剪贴板正文"
+                } else {
+                    tvStatus.text = "未读到剪贴板内容，请先复制一段小说正文"
+                }
+            }, 80)
         }
         ivResult.setOnClickListener {
             latestBitmap?.let { openZoomOverlay(it) }
@@ -581,6 +586,32 @@ class OverlayService : Service() {
         wm.addView(view, params)
         panelView = view
         panelParams = params
+
+        // Android 10+ / OPPO ColorOS：必须等悬浮窗真正拿到窗口焦点后才能读取系统剪贴板
+        if (autoPasteClipboard && initialText.isBlank()) {
+            var pasted = false
+            val tryAutoPaste = {
+                if (!pasted && panelView === view) {
+                    val clip = readClipboardText()
+                    if (clip.isNotBlank()) {
+                        pasted = true
+                        etExcerpt.setText(clip)
+                        tvStatus.text = "已自动填入刚复制的小说正文"
+                    }
+                }
+            }
+            val focusListener = object : ViewTreeObserver.OnWindowFocusChangeListener {
+                override fun onWindowFocusChanged(hasFocus: Boolean) {
+                    if (hasFocus) {
+                        view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                        mainHandler.postDelayed({ tryAutoPaste() }, 50)
+                    }
+                }
+            }
+            view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+            etExcerpt.requestFocus()
+            mainHandler.postDelayed({ tryAutoPaste() }, 220)
+        }
     }
 
     private fun openZoomOverlay(bmp: Bitmap) {

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "绘·NovelSnap悬浮窗",
+    "urlRule": "novelsnap://snap?text={{key}}",
+    "showRule": "",
+    "enabled": true,
+    "sortNumber": 1
+  },
+  {
+    "name": "绘·网页快绘",
+    "urlRule": "http://192.168.1.100:8765/legado?q={{key}}",
+    "showRule": "",
+    "enabled": true,
+    "sortNumber": 2
+  }
+]

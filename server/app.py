@@ -246,6 +246,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._send_json({"templates": list_templates()})
             return
 
+        if parsed.path in ("/", "/legado"):
+            html_path = os.path.join(BASE_DIR, "legado_page.html")
+            if os.path.isfile(html_path):
+                with open(html_path, "rb") as f:
+                    self._send_bytes(f.read(), "text/html; charset=utf-8")
+                return
+
         if parsed.path == "/api/faces":
             self._send_json({"faces": load_faces(cfg)})
             return

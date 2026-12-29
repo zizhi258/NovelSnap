@@ -25,7 +25,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 系统全局划词菜单入口：在任意小说/浏览器长按选词即可出现「划词生图」，不跳出当前阅读页 -->
+        <!-- 系统全局划词菜单 + Legado 字典规则 DeepLink (novelsnap://snap?text=...) -->
         <activity
             android:name=".ProcessTextActivity"
             android:exported="true"
@@ -37,6 +37,14 @@
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="snap"
+                    android:scheme="novelsnap" />
             </intent-filter>
         </activity>
 

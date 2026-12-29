@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>NovelSnap · Legado 划词画板</title>
+<style>
+  :root {
+    --bg: #0d0d14;
+    --surface: #171722;
+    --surface2: #222233;
+    --border: rgba(255,255,255,0.12);
+    --accent: #e05a80;
+    --accent2: #9858f5;
+    --text: #f5f5fa;
+    --muted: #9a9ab4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .brand { font-weight: 700; font-size: 15px; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; color: transparent; }
+  .mini-btn {
+    padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--text); font-size: 11px; text-decoration: none; cursor: pointer;
+  }
+  textarea {
+    width: 100%; min-height: 62px; padding: 8px 10px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+    font: inherit; resize: vertical;
+  }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .chip {
+    flex: 1; text-align: center; padding: 6px 8px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--muted);
+    font-size: 12px; cursor: pointer; user-select: none;
+  }
+  .chip.on { background: rgba(224,90,128,0.22); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .face-bar {
+    display: flex; align-items: center; gap: 10px; padding: 7px 9px;
+    border-radius: 12px; background: var(--surface2); border: 1px solid var(--border); cursor: pointer;
+  }
+  .face-thumb { width: 38px; height: 48px; border-radius: 8px; object-fit: cover; background: #12121d; flex-shrink: 0; }
+  .face-info { flex: 1; min-width: 0; }
+  .face-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .face-sub { font-size: 11px; color: var(--muted); }
+  .grid {
+    display: none; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    max-height: 240px; overflow-y: auto; padding: 4px; background: #12121d; border-radius: 12px;
+  }
+  .grid.open { display: grid; }
+  .fcard {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px;
+    padding: 3px; text-align: center; cursor: pointer;
+  }
+  .fcard.on { border-color: var(--accent); background: #2b1a25; }
+  .fcard img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 7px; display: block; }
+  .fcard .sp { width: 100%; aspect-ratio: 3/4; display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--accent); }
+  .fcard .fn { font-size: 10.5px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .primary {
+    flex: 1; padding: 10px 14px; border: 0; border-radius: 12px; color: #fff; font-weight: 700; font-size: 13.5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2)); cursor: pointer;
+  }
+  .primary:disabled { opacity: 0.6; }
+  .status { font-size: 11.5px; color: var(--muted); }
+  .result-img { width: 100%; border-radius: 14px; display: none; border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <span class="brand">✦ NovelSnap · Legado 快绘</span>
+      <a id="openAppBtn" class="mini-btn" href="#">在悬浮窗打开</a>
+    </div>
+
+    <textarea id="excerpt" placeholder="选中的小说正文…"></textarea>
+
+    <div class="face-bar" id="faceBar">
+      <img id="faceThumb" class="face-thumb" style="display:none" />
+      <div class="face-info">
+        <div id="faceName" class="face-name">随机人脸 LoRA</div>
+        <div class="face-sub">点此展开 27 张美少女图鉴选脸</div>
+      </div>
+      <span id="faceToggle" class="mini-btn">换脸 ▾</span>
+    </div>
+    <div id="faceGrid" class="grid"></div>
+
+    <div class="row">
+      <span id="wLabel" style="font-size:11.5px;color:var(--muted);min-width:60px">权重 0.70</span>
+      <input id="wRange" type="range" min="0" max="1.5" step="0.05" value="0.7" style="flex:1;accent-color:var(--accent)" />
+      <span class="chip" style="flex:0 0 auto;padding:3px 7px" data-w="0.7">0.7</span>
+      <span class="chip" style="flex:0 0 auto;padding:3px 7px" data-w="0.85">0.85</span>
+      <span class="chip" style="flex:0 0 auto;padding:3px 7px" data-w="1.0">1.0</span>
+    </div>
+
+    <div class="row" id="tplRow">
+      <span class="chip on" data-tpl="standard">标准</span>
+      <span class="chip" data-tpl="cinematic">电影</span>
+      <span class="chip" data-tpl="nsfw">涩图</span>
+      <span class="chip" data-tpl="pov_allure">POV</span>
+    </div>
+
+    <div class="row">
+      <span class="chip on" data-plan="fast" style="flex:0 0 74px">极速 A</span>
+      <span class="chip" data-plan="detail" style="flex:0 0 74px">精修 B</span>
+      <button id="genBtn" class="primary">✦ 生成插图</button>
+    </div>
+
+    <div id="status" class="status">就绪</div>
+    <img id="resultImg" class="result-img" alt="生成结果" />
+  </div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const excerptEl = document.getElementById('excerpt');
+const initText = (params.get('q') || params.get('text') || '').trim();
+excerptEl.value = initText;
+
+const state = {
+  face: localStorage.getItem('ns_face') || '',
+  weight: parseFloat(localStorage.getItem('ns_weight') || '0.7'),
+  tpl: localStorage.getItem('ns_tpl') || 'standard',
+  plan: localStorage.getItem('ns_plan') || 'fast',
+  faces: [],
+};
+
+function syncOpenAppLink() {
+  const txt = encodeURIComponent(excerptEl.value.trim());
+  document.getElementById('openAppBtn').href = `novelsnap://snap?text=${txt}`;
+}
+excerptEl.addEventListener('input', syncOpenAppLink);
+syncOpenAppLink();
+
+const wRange = document.getElementById('wRange');
+const wLabel = document.getElementById('wLabel');
+function setWeight(v) {
+  state.weight = Math.max(0, Math.min(1.5, Number(v) || 0.7));
+  localStorage.setItem('ns_weight', String(state.weight));
+  wRange.value = state.weight;
+  wLabel.textContent = `权重 ${state.weight.toFixed(2)}`;
+}
+setWeight(state.weight);
+wRange.addEventListener('input', e => setWeight(e.target.value));
+document.querySelectorAll('[data-w]').forEach(el => el.addEventListener('click', () => setWeight(el.dataset.w)));
+
+function syncChips(attr, val) {
+  document.querySelectorAll(`[data-${attr}]`).forEach(el => el.classList.toggle('on', el.dataset[attr] === val));
+}
+syncChips('tpl', state.tpl);
+syncChips('plan', state.plan);
+document.querySelectorAll('[data-tpl]').forEach(el => el.addEventListener('click', () => {
+  state.tpl = el.dataset.tpl; localStorage.setItem('ns_tpl', state.tpl); syncChips('tpl', state.tpl);
+}));
+document.querySelectorAll('[data-plan]').forEach(el => el.addEventListener('click', () => {
+  state.plan = el.dataset.plan; localStorage.setItem('ns_plan', state.plan); syncChips('plan', state.plan);
+}));
+
+const faceGrid = document.getElementById('faceGrid');
+const faceName = document.getElementById('faceName');
+const faceThumb = document.getElementById('faceThumb');
+const faceToggle = document.getElementById('faceToggle');
+document.getElementById('faceBar').addEventListener('click', () => {
+  const open = faceGrid.classList.toggle('open');
+  faceToggle.textContent = open ? '收起 ▴' : '换脸 ▾';
+});
+
+function renderFaceBar() {
+  const hit = state.faces.find(f => f.file === state.face);
+  if (state.face === 'none') {
+    faceName.textContent = '不使用人脸 LoRA'; faceThumb.style.display = 'none';
+  } else if (hit) {
+    faceName.textContent = hit.label; faceThumb.src = hit.preview_url; faceThumb.style.display = 'block';
+  } else {
+    faceName.textContent = '随机人脸 LoRA'; faceThumb.style.display = 'none';
+  }
+}
+
+function renderGrid() {
+  const all = [{ file: '', label: '随机人脸', preview_url: '' }, { file: 'none', label: '不使用', preview_url: '' }, ...state.faces];
+  faceGrid.innerHTML = '';
+  for (const item of all) {
+    const div = document.createElement('div');
+    div.className = 'fcard' + (item.file === state.face ? ' on' : '');
+    div.innerHTML = item.preview_url
+      ? `<img src="${item.preview_url}" loading="lazy" /><div class="fn">${item.label}</div>`
+      : `<div class="sp">${item.file === 'none' ? '✕' : '✦'}</div><div class="fn">${item.label}</div>`;
+    div.addEventListener('click', () => {
+      state.face = item.file; localStorage.setItem('ns_face', state.face);
+      renderFaceBar(); renderGrid();
+      faceGrid.classList.remove('open'); faceToggle.textContent = '换脸 ▾';
+    });
+    faceGrid.appendChild(div);
+  }
+}
+
+fetch('/api/faces').then(r => r.json()).then(d => {
+  state.faces = d.faces || [];
+  renderFaceBar(); renderGrid();
+}).catch(() => {});
+
+const genBtn = document.getElementById('genBtn');
+const statusEl = document.getElementById('status');
+const resultImg = document.getElementById('resultImg');
+let lastUrl = '';
+
+genBtn.addEventListener('click', async () => {
+  const text = excerptEl.value.trim();
+  if (!text) { statusEl.textContent = '请先输入小说正文'; return; }
+  genBtn.disabled = true;
+  statusEl.textContent = '正在调用本机 ComfyUI 生成…';
+  try {
+    const resp = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text, plan: state.plan, template: state.tpl,
+        face_lora: state.face, face_weight: state.weight, use_llm: true,
+      }),
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const blob = await resp.blob();
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(blob);
+    resultImg.src = lastUrl;
+    resultImg.style.display = 'block';
+    const elapsed = resp.headers.get('X-NovelSnap-Elapsed') || '?';
+    const face = resp.headers.get('X-NovelSnap-FaceLora') || 'random';
+    statusEl.textContent = `完成 · ${elapsed}s · ${face} ×${state.weight.toFixed(2)}（长按图片可保存）`;
+  } catch (e) {
+    statusEl.textContent = '出图失败：' + e.message;
+  } finally {
+    genBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
