@@ -7,6 +7,7 @@ import socket
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -83,14 +84,23 @@ def load_faces(cfg):
 def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
     tpl = get_template(template_id)
     llm = cfg.get("llm") or {}
+    fallback = f"{(tpl.get('direct_prefix') or cfg.get('default_style_prefix') or '').strip()} {excerpt.strip()}".strip()
     if not llm.get("enabled") or not llm.get("base_url") or not llm.get("model"):
-        prefix = (tpl.get("direct_prefix") or cfg.get("default_style_prefix") or "").strip()
-        return f"{prefix} {excerpt.strip()}".strip()
+        return fallback
 
     url = llm["base_url"].rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "opencode/1.0",
+    }
     if llm.get("api_key"):
         headers["Authorization"] = f"Bearer {llm['api_key']}"
+    if "opencode.ai" in url.lower():
+        headers["x-opencode-session"] = "ses_" + uuid.uuid4().hex[:16]
+        headers["x-opencode-request"] = "req_" + uuid.uuid4().hex[:16]
+    for hk, hv in (llm.get("extra_headers") or {}).items():
+        headers[str(hk)] = str(hv)
+
     system_prompt = tpl.get("system_prompt") or llm.get("system_prompt", "")
     payload = {
         "model": llm["model"],
@@ -106,10 +116,22 @@ def refine_prompt_with_llm(excerpt: str, template_id: str, cfg: dict) -> str:
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    text = data["choices"][0]["message"]["content"].strip()
-    return text or excerpt.strip()
+    proxy_url = (llm.get("proxy") or "").strip()
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+        if proxy_url
+        else urllib.request.build_opener()
+    )
+    try:
+        with opener.open(req, timeout=45) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        text = (data["choices"][0]["message"].get("content") or "").strip()
+        if text:
+            print(f"[NovelSnap LLM] ({llm['model']} / {template_id}) -> {text[:120]}", flush=True)
+            return text
+    except Exception as e:
+        print(f"[NovelSnap LLM] fallback to direct_prefix due to error: {e}", flush=True)
+    return fallback
 
 
 def run_comfy_generation(prompt_text: str, plan: str, face_lora: str, face_weight: float, seed: int, cfg: dict):
@@ -232,13 +254,18 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     comfy_ok = r.status == 200
             except Exception:
                 comfy_ok = False
+            faces_cnt = len(load_faces(cfg))
+            llm_on = bool((cfg.get("llm") or {}).get("enabled"))
             self._send_json({
                 "ok": True,
                 "comfyui_ready": comfy_ok,
-                "faces_count": len(load_faces(cfg)),
+                "comfy_ok": comfy_ok,
+                "faces_count": faces_cnt,
+                "face_count": faces_cnt,
                 "plans": list((cfg.get("workflows") or {}).keys()),
                 "templates": list_templates(),
-                "llm_enabled": bool((cfg.get("llm") or {}).get("enabled")),
+                "llm_enabled": llm_on,
+                "llm_configured": llm_on,
             })
             return
 
