@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,9 +30,25 @@ jobs:
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload NovelSnap Debug APK
+      - name: Copy APK with friendly name
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk NovelSnap-debug.apk
+
+      - name: Upload NovelSnap Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NovelSnap-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: NovelSnap-debug.apk
           if-no-files-found: error
+
+      - name: Publish to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest NovelSnap-debug.apk --clobber
+            gh release edit latest --title "NovelSnap Latest (Debug APK)" --notes "自动构建最新 APK（提交 \`${GITHUB_SHA::7}\`）。OPPO / Android 手机可直接下载 \`NovelSnap-debug.apk\` 安装。"
+          else
+            gh release create latest NovelSnap-debug.apk \
+              --title "NovelSnap Latest (Debug APK)" \
+              --notes "自动构建最新 APK（提交 \`${GITHUB_SHA::7}\`）。OPPO / Android 手机可直接下载 \`NovelSnap-debug.apk\` 安装。"
+          fi
