@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="336dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_panel"
+    android:elevation="12dp"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <!-- 顶部栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="NovelSnap 划词生图"
+            android:textColor="#FFFFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnPasteClip"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:text="贴剪贴板"
+            android:textSize="11sp" />
+
+        <Space
+            android:layout_width="6dp"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnCollapse"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="收起"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- 划词正文输入 -->
+    <EditText
+        android:id="@+id/etExcerpt"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="#24FFFFFF"
+        android:gravity="top|start"
+        android:hint="划词选中的小说片段会显示在这里，也可直接粘贴…"
+        android:maxLines="4"
+        android:minLines="2"
+        android:padding="8dp"
+        android:textColor="#FFFFFFFF"
+        android:textColorHint="#99FFFFFF"
+        android:textSize="13sp" />
+
+    <!-- 人脸 LoRA 选择 + 缩略图 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ivFaceThumb"
+            android:layout_width="36dp"
+            android:layout_height="48dp"
+            android:background="#33FFFFFF"
+            android:contentDescription="人脸预览"
+            android:scaleType="centerCrop" />
+
+        <Space
+            android:layout_width="8dp"
+            android:layout_height="wrap_content" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <Spinner
+                android:id="@+id/spFaceLora"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:background="#26FFFFFF" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvWeight"
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:text="权重 0.70"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="11sp" />
+
+                <SeekBar
+                    android:id="@+id/sbWeight"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="30"
+                    android:progress="14" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 方案切换 + 生成按钮 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Spinner
+            android:id="@+id/spPlan"
+            android:layout_width="124dp"
+            android:layout_height="38dp"
+            android:background="#26FFFFFF" />
+
+        <Space
+            android:layout_width="8dp"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnGenerate"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:text="生成插图"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 状态提示 -->
+    <TextView
+        android:id="@+id/tvPanelStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="就绪"
+        android:textColor="#BBFFFFFF"
+        android:textSize="11.5sp" />
+
+    <!-- 成图展示区 -->
+    <ImageView
+        android:id="@+id/ivResult"
+        android:layout_width="match_parent"
+        android:layout_height="320dp"
+        android:layout_marginTop="8dp"
+        android:adjustViewBounds="true"
+        android:background="#18FFFFFF"
+        android:contentDescription="生成结果"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/rowResultActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/btnSaveAlbum"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:text="保存相册"
+            android:textSize="12sp" />
+
+        <Space
+            android:layout_width="8dp"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnRegenerate"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:text="换种子重绘"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+</LinearLayout>

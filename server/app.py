@@ -1,0 +1,328 @@
+import copy
+import io
+import json
+import os
+import random
+import socket
+import time
+import urllib.parse
+import urllib.request
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+EXAMPLE_CONFIG_PATH = os.path.join(BASE_DIR, "config.example.json")
+
+
+def load_config():
+    path = CONFIG_PATH if os.path.isfile(CONFIG_PATH) else EXAMPLE_CONFIG_PATH
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    return cfg
+
+
+def resolve_path(rel_or_abs: str) -> str:
+    if os.path.isabs(rel_or_abs):
+        return rel_or_abs
+    return os.path.normpath(os.path.join(BASE_DIR, rel_or_abs))
+
+
+def replace_placeholders(obj, replacements):
+    if isinstance(obj, dict):
+        return {k: replace_placeholders(v, replacements) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [replace_placeholders(v, replacements) for v in obj]
+    if isinstance(obj, str) and obj in replacements:
+        return replacements[obj]
+    return obj
+
+
+def load_faces(cfg):
+    preview_dir = cfg.get("preview_dir", "")
+    manifest_path = os.path.join(preview_dir, "face_lora_manifest.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        out = []
+        for item in raw:
+            file_name = item.get("file", "")
+            stem = os.path.splitext(file_name)[0]
+            out.append({
+                "file": file_name,
+                "label": item.get("label", stem),
+                "tags": item.get("tags", ""),
+                "default_weight": 0.7,
+                "preview_url": f"/api/preview/{urllib.parse.quote(stem + '.jpg')}",
+            })
+        return out
+
+    # Fallback: scan *.jpg in preview_dir
+    out = []
+    if os.path.isdir(preview_dir):
+        for fn in sorted(os.listdir(preview_dir)):
+            if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                stem = os.path.splitext(fn)[0]
+                out.append({
+                    "file": f"{stem}.safetensors",
+                    "label": stem,
+                    "tags": "",
+                    "default_weight": 0.7,
+                    "preview_url": f"/api/preview/{urllib.parse.quote(fn)}",
+                })
+    return out
+
+
+def refine_prompt_with_llm(excerpt: str, cfg: dict) -> str:
+    llm = cfg.get("llm") or {}
+    if not llm.get("enabled") or not llm.get("base_url") or not llm.get("model"):
+        prefix = (cfg.get("default_style_prefix") or "").strip()
+        return f"{prefix} {excerpt.strip()}".strip()
+
+    url = llm["base_url"].rstrip("/") + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if llm.get("api_key"):
+        headers["Authorization"] = f"Bearer {llm['api_key']}"
+    payload = {
+        "model": llm["model"],
+        "temperature": 0.6,
+        "messages": [
+            {"role": "system", "content": llm.get("system_prompt", "")},
+            {"role": "user", "content": excerpt.strip()},
+        ],
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    text = data["choices"][0]["message"]["content"].strip()
+    return text or excerpt.strip()
+
+
+def run_comfy_generation(prompt_text: str, plan: str, face_lora: str, face_weight: float, seed: int, cfg: dict):
+    wf_map = cfg.get("workflows") or {}
+    wf_rel = wf_map.get(plan) or wf_map.get("detail") or wf_map.get("fast")
+    if not wf_rel:
+        raise RuntimeError("No workflow configured in server config")
+    wf_path = resolve_path(wf_rel)
+    with open(wf_path, "r", encoding="utf-8") as f:
+        wf = json.load(f)
+
+    comfy_url = (cfg.get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+    wf = replace_placeholders(
+        copy.deepcopy(wf),
+        {
+            "%prompt%": prompt_text,
+            "%nl%": prompt_text,
+            "%negative_prompt%": "",
+            "%seed%": int(seed),
+            "%face_lora%": face_lora,
+            "%face_lora_weight%": float(face_weight),
+        },
+    )
+
+    req = urllib.request.Request(
+        f"{comfy_url}/prompt",
+        data=json.dumps({"prompt": wf}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    t0 = time.time()
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        queued = json.loads(resp.read().decode("utf-8"))
+    prompt_id = queued["prompt_id"]
+
+    # Poll ComfyUI history
+    img_meta = None
+    while time.time() - t0 < 300:
+        time.sleep(0.6)
+        with urllib.request.urlopen(f"{comfy_url}/history/{urllib.parse.quote(prompt_id)}", timeout=15) as resp:
+            hist = json.loads(resp.read().decode("utf-8"))
+        if prompt_id in hist:
+            entry = hist[prompt_id]
+            status = entry.get("status", {})
+            if status.get("status_str") == "error":
+                raise RuntimeError(f"ComfyUI execution error: {status}")
+            for node_out in entry.get("outputs", {}).values():
+                imgs = node_out.get("images") or []
+                if imgs:
+                    img_meta = imgs[0]
+                    break
+            if img_meta:
+                break
+            if status.get("completed"):
+                raise RuntimeError("ComfyUI finished without producing an image")
+
+    if not img_meta:
+        raise TimeoutError("ComfyUI generation timed out")
+
+    qs = urllib.parse.urlencode({
+        "filename": img_meta["filename"],
+        "subfolder": img_meta.get("subfolder", ""),
+        "type": img_meta.get("type", "output"),
+    })
+    with urllib.request.urlopen(f"{comfy_url}/view?{qs}", timeout=30) as resp:
+        raw_bytes = resp.read()
+
+    # Compress to high-quality JPEG for fast LAN mobile transfer
+    mime = "image/png"
+    out_bytes = raw_bytes
+    if Image is not None:
+        im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=92, optimize=True)
+        out_bytes = buf.getvalue()
+        mime = "image/jpeg"
+
+    return out_bytes, mime, round(time.time() - t0, 2)
+
+
+class GatewayHandler(BaseHTTPRequestHandler):
+    server_version = "NovelSnapGateway/0.1"
+
+    def _send_json(self, payload: dict, status=HTTPStatus.OK):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, data: bytes, content_type: str, extra_headers=None):
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        cfg = load_config()
+        parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/api/health":
+            comfy_ok = False
+            comfy_url = (cfg.get("comfyui_url") or "http://127.0.0.1:8188").rstrip("/")
+            try:
+                with urllib.request.urlopen(f"{comfy_url}/system_stats", timeout=2) as r:
+                    comfy_ok = r.status == 200
+            except Exception:
+                comfy_ok = False
+            self._send_json({
+                "ok": True,
+                "comfyui_ready": comfy_ok,
+                "faces_count": len(load_faces(cfg)),
+                "plans": list((cfg.get("workflows") or {}).keys()),
+                "llm_enabled": bool((cfg.get("llm") or {}).get("enabled")),
+            })
+            return
+
+        if parsed.path == "/api/faces":
+            self._send_json({"faces": load_faces(cfg)})
+            return
+
+        if parsed.path.startswith("/api/preview/"):
+            name = os.path.basename(urllib.parse.unquote(parsed.path[len("/api/preview/"):]))
+            preview_dir = cfg.get("preview_dir", "")
+            full = os.path.join(preview_dir, name)
+            if not name or not os.path.isfile(full):
+                self._send_json({"error": "Preview not found"}, HTTPStatus.NOT_FOUND)
+                return
+            with open(full, "rb") as f:
+                data = f.read()
+            ctype = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+            self._send_bytes(data, ctype, {"Cache-Control": "public, max-age=3600"})
+            return
+
+        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+
+    def do_POST(self):
+        cfg = load_config()
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != "/api/generate":
+            self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            body = json.loads(raw.decode("utf-8"))
+            text = str(body.get("text", "")).strip()
+            if not text:
+                self._send_json({"error": "text is required"}, HTTPStatus.BAD_REQUEST)
+                return
+
+            plan = str(body.get("plan", "fast")).strip() or "fast"
+            face_lora = str(body.get("face_lora", "")).strip()
+            face_weight = float(body.get("face_weight", 0.7))
+            face_weight = max(0.0, min(2.0, round(face_weight, 2)))
+            seed = int(body.get("seed") or random.randint(1, 2**31 - 1))
+            use_llm = bool(body.get("use_llm", True))
+
+            prompt_text = refine_prompt_with_llm(text, cfg) if use_llm else text
+            img_bytes, mime, elapsed = run_comfy_generation(
+                prompt_text=prompt_text,
+                plan=plan,
+                face_lora=face_lora,
+                face_weight=face_weight,
+                seed=seed,
+                cfg=cfg,
+            )
+            self._send_bytes(
+                img_bytes,
+                mime,
+                {
+                    "X-NovelSnap-Elapsed": str(elapsed),
+                    "X-NovelSnap-Seed": str(seed),
+                    "X-NovelSnap-FaceLora": face_lora or "random",
+                    "X-NovelSnap-Prompt": urllib.parse.quote(prompt_text[:300]),
+                },
+            )
+        except Exception as e:
+            self._send_json({"error": str(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+
+def detect_lan_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def main():
+    cfg = load_config()
+    host = cfg.get("host", "0.0.0.0")
+    port = int(cfg.get("port", 8765))
+    lan_ip = detect_lan_ip()
+    server = ThreadingHTTPServer((host, port), GatewayHandler)
+    print(f"[NovelSnap Gateway] Listening on http://{host}:{port}", flush=True)
+    print(f"[NovelSnap Gateway] Phone LAN URL: http://{lan_ip}:{port}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

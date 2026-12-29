@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+server/config.json
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+*.iml
+*.keystore
+*.jks
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

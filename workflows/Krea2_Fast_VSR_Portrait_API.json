@@ -1,0 +1,124 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "Krea2\\Krea2-Kroma-fineTurboBf16And_v10_int8_convrot-★★★真实高清.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_4b_uncensored_int8_convrot.safetensors",
+      "type": "krea2",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "%prompt%",
+      "clip": ["2", 0]
+    }
+  },
+  "5": {
+    "class_type": "KreaSeedVarianceEnhancer",
+    "inputs": {
+      "conditioning": ["4", 0],
+      "randomize_percent": 50,
+      "auto_strength_factor": 0,
+      "strength": 18,
+      "noise_insert": "noise on beginning steps",
+      "steps_switchover_percent": 20,
+      "seed": "%seed%",
+      "mask_starts_at": "beginning",
+      "mask_percent": 0,
+      "log_to_console": false,
+      "noise_distribution": "uniform",
+      "granularity": "values"
+    }
+  },
+  "6": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["4", 0]
+    }
+  },
+  "7": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "8": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["13", 0],
+      "seed": "%seed%",
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "positive": ["5", 0],
+      "negative": ["6", 0],
+      "latent_image": ["7", 0],
+      "denoise": 1
+    }
+  },
+  "9": {
+    "class_type": "VAEDecodeTiled",
+    "inputs": {
+      "samples": ["8", 0],
+      "vae": ["3", 0],
+      "tile_size": 512,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8
+    }
+  },
+  "10": {
+    "class_type": "RTXVideoSuperResolution",
+    "inputs": {
+      "images": ["9", 0],
+      "resize_type": "scale by multiplier",
+      "resize_type.scale": 2,
+      "quality": "ULTRA"
+    }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["10", 0],
+      "filename_prefix": "ST_Krea2_Fast"
+    }
+  },
+  "12": {
+    "class_type": "RandomFolderLoraLoader",
+    "inputs": {
+      "model": ["1", 0],
+      "lora_dir": "C:\\project\\ComfyUI-aki-v3.2\\ComfyUI\\models\\loras",
+      "filename_pattern": "face_*.safetensors",
+      "fixed_lora": "%face_lora%",
+      "strength_model": "%face_lora_weight%",
+      "seed": "%seed%",
+      "enabled": true,
+      "recursive": false
+    }
+  },
+  "13": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["12", 0],
+      "lora_name": "skin_pfwl.safetensors",
+      "strength_model": 0.15
+    }
+  }
+}

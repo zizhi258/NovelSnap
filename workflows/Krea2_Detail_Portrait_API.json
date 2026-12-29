@@ -1,0 +1,208 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "Krea2\\Krea2-Kroma-fineTurboBf16And_v10_int8_convrot-★★★真实高清.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_4b_uncensored_int8_convrot.safetensors",
+      "type": "krea2",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "%prompt%"
+    }
+  },
+  "5": {
+    "class_type": "KreaSeedVarianceEnhancer",
+    "inputs": {
+      "conditioning": [
+        "4",
+        0
+      ],
+      "randomize_percent": 50.0,
+      "auto_strength_factor": 0.0,
+      "strength": 18.0,
+      "noise_insert": "noise on beginning steps",
+      "steps_switchover_percent": 20.0,
+      "seed": "%seed%",
+      "mask_starts_at": "beginning",
+      "mask_percent": 0.0,
+      "log_to_console": false,
+      "noise_distribution": "uniform",
+      "granularity": "values"
+    }
+  },
+  "6": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "4",
+        0
+      ]
+    }
+  },
+  "7": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 768,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "8": {
+    "class_type": "KSamplerAdvanced",
+    "inputs": {
+      "model": [
+        "14",
+        0
+      ],
+      "add_noise": "enable",
+      "noise_seed": "%seed%",
+      "steps": 8,
+      "cfg": 1.0,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "negative": [
+        "6",
+        0
+      ],
+      "end_at_step": 8,
+      "positive": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "7",
+        0
+      ],
+      "start_at_step": 0,
+      "return_with_leftover_noise": "enable"
+    }
+  },
+  "9": {
+    "class_type": "SesquiLatentUpscale",
+    "inputs": {
+      "latent": [
+        "8",
+        0
+      ],
+      "model_format": "Wan 2.1",
+      "scale": 1.35,
+      "half_precision": true
+    }
+  },
+  "10": {
+    "class_type": "KSamplerAdvanced",
+    "inputs": {
+      "model": [
+        "15",
+        0
+      ],
+      "add_noise": "enable",
+      "noise_seed": "%seed%",
+      "steps": 8,
+      "cfg": 1.0,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "negative": [
+        "6",
+        0
+      ],
+      "end_at_step": 8,
+      "positive": [
+        "4",
+        0
+      ],
+      "latent_image": [
+        "9",
+        0
+      ],
+      "start_at_step": 4,
+      "return_with_leftover_noise": "disable"
+    }
+  },
+  "11": {
+    "class_type": "VAEDecodeTiled",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "tile_size": 512,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8
+    }
+  },
+  "12": {
+    "class_type": "RTXVideoSuperResolution",
+    "inputs": {
+      "images": [
+        "11",
+        0
+      ],
+      "resize_type": "scale by multiplier",
+      "quality": "ULTRA",
+      "resize_type.scale": 1.5
+    }
+  },
+  "13": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "12",
+        0
+      ],
+      "filename_prefix": "ST_Krea2_Detail"
+    }
+  },
+  "14": {
+    "class_type": "RandomFolderLoraLoader",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "lora_dir": "C:\\project\\ComfyUI-aki-v3.2\\ComfyUI\\models\\loras",
+      "filename_pattern": "face_*.safetensors",
+      "fixed_lora": "%face_lora%",
+      "strength_model": "%face_lora_weight%",
+      "seed": "%seed%",
+      "enabled": true,
+      "recursive": false
+    }
+  },
+  "15": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "14",
+        0
+      ],
+      "lora_name": "skin_pfwl.safetensors",
+      "strength_model": 0.25
+    }
+  }
+}
