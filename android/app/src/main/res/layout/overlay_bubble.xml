@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="54dp"
-    android:layout_height="54dp"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
     android:background="@drawable/bg_bubble"
-    android:elevation="8dp">
+    android:elevation="10dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+    <ImageView
+        android:layout_width="22dp"
+        android:layout_height="22dp"
         android:layout_gravity="center"
-        android:text="绘"
-        android:textColor="#FFFFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:contentDescription="划词生图悬浮球"
+        android:src="@drawable/ic_sparkle" />
 </FrameLayout>

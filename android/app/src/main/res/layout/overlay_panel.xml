@@ -1,126 +1,213 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="336dp"
+    android:layout_width="344dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_panel"
-    android:elevation="12dp"
+    android:elevation="16dp"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="14dp">
 
-    <!-- 顶部栏 -->
+    <!-- 可拖动顶部把手 -->
     <LinearLayout
+        android:id="@+id/panelDragBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingBottom="6dp">
 
-        <TextView
-            android:layout_width="0dp"
+        <View
+            android:layout_width="40dp"
+            android:layout_height="4dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_chip" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="NovelSnap 划词生图"
-            android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnPasteClip"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
-            android:text="贴剪贴板"
-            android:textSize="11sp" />
+            <FrameLayout
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_bubble">
 
-        <Space
-            android:layout_width="6dp"
-            android:layout_height="wrap_content" />
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="Logo"
+                    android:src="@drawable/ic_sparkle" />
+            </FrameLayout>
 
-        <Button
-            android:id="@+id/btnCollapse"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="收起"
-            android:textSize="11sp" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="NovelSnap"
+                android:textColor="@color/ns_text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPasteClip"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="贴剪贴板"
+                android:textColor="@color/ns_text_secondary"
+                android:textSize="11sp" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/btnCollapse"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="收起"
+                android:textColor="@color/ns_text_primary"
+                android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- 划词正文输入 -->
-    <EditText
-        android:id="@+id/etExcerpt"
+    <!-- 划词正文输入卡片 -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:background="#24FFFFFF"
-        android:gravity="top|start"
-        android:hint="划词选中的小说片段会显示在这里，也可直接粘贴…"
-        android:maxLines="4"
-        android:minLines="2"
-        android:padding="8dp"
-        android:textColor="#FFFFFFFF"
-        android:textColorHint="#99FFFFFF"
-        android:textSize="13sp" />
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_input">
 
-    <!-- 人脸 LoRA 选择 + 缩略图 -->
+        <EditText
+            android:id="@+id/etExcerpt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
+            android:gravity="top|start"
+            android:hint="划词选中的小说片段会出现在这里…"
+            android:maxLines="3"
+            android:minLines="2"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="32dp"
+            android:paddingBottom="8dp"
+            android:textColor="@color/ns_text_primary"
+            android:textColorHint="@color/ns_text_muted"
+            android:textSize="12.5sp" />
+
+        <TextView
+            android:id="@+id/btnClearText"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="4dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="@color/ns_text_muted"
+            android:textSize="12sp" />
+    </FrameLayout>
+
+    <!-- 当前选中的人脸 LoRA 预览行（点击原地展开 3 列美少女大图网格！） -->
     <LinearLayout
+        android:id="@+id/rowFacePickerToggle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:background="@drawable/bg_input"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:padding="7dp">
 
-        <ImageView
-            android:id="@+id/ivFaceThumb"
-            android:layout_width="36dp"
+        <FrameLayout
+            android:layout_width="38dp"
             android:layout_height="48dp"
-            android:background="#33FFFFFF"
-            android:contentDescription="人脸预览"
-            android:scaleType="centerCrop" />
+            android:background="#151520">
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="wrap_content" />
+            <ImageView
+                android:id="@+id/ivFaceThumb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="当前人脸"
+                android:scaleType="centerCrop" />
+
+            <TextView
+                android:id="@+id/tvFaceThumbPlaceholder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="✦"
+                android:textColor="@color/ns_accent"
+                android:textSize="18sp" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <Spinner
-                android:id="@+id/spFaceLora"
-                android:layout_width="match_parent"
-                android:layout_height="34dp"
-                android:background="#26FFFFFF" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvFaceTitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="随机人脸 LoRA"
+                android:textColor="@color/ns_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvWeight"
-                    android:layout_width="64dp"
-                    android:layout_height="wrap_content"
-                    android:text="权重 0.70"
-                    android:textColor="#DDFFFFFF"
-                    android:textSize="11sp" />
-
-                <SeekBar
-                    android:id="@+id/sbWeight"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="30"
-                    android:progress="14" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/tvFaceSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="点击展开 27 张美少女图鉴选脸"
+                android:textColor="@color/ns_text_muted"
+                android:textSize="10.5sp" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvToggleFaceBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_chip_active"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="换脸 ▾"
+            android:textColor="#FFFFFFFF"
+            android:textSize="11.5sp" />
     </LinearLayout>
 
-    <!-- 方案切换 + 生成按钮 -->
+    <!-- 展开式 3 列 27 脸美少女大图网格（默认收起，点「换脸」瞬间展开） -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvOverlayFaces"
+        android:layout_width="match_parent"
+        android:layout_height="236dp"
+        android:layout_marginTop="6dp"
+        android:background="#12121D"
+        android:padding="4dp"
+        android:visibility="gone" />
+
+    <!-- 权重调节条 + 4 档快捷胶囊 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -128,23 +215,149 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <Spinner
-            android:id="@+id/spPlan"
-            android:layout_width="124dp"
-            android:layout_height="38dp"
-            android:background="#26FFFFFF" />
+        <TextView
+            android:id="@+id/tvWeight"
+            android:layout_width="60dp"
+            android:layout_height="wrap_content"
+            android:text="权重 0.70"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="11.5sp" />
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/btnGenerate"
+        <SeekBar
+            android:id="@+id/sbWeight"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="生成插图"
-            android:textSize="13sp" />
+            android:max="30"
+            android:progress="14"
+            android:progressTint="@color/ns_accent"
+            android:thumbTint="@color/ns_accent" />
+
+        <TextView
+            android:id="@+id/qw05"
+            android:layout_width="32dp"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="0.5"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="10.5sp" />
+
+        <Space android:layout_width="4dp" android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/qw07"
+            android:layout_width="32dp"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="0.7"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="10.5sp" />
+
+        <Space android:layout_width="4dp" android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/qw085"
+            android:layout_width="34dp"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="0.85"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="10.5sp" />
+
+        <Space android:layout_width="4dp" android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/qw10"
+            android:layout_width="32dp"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="1.0"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+
+    <!-- 方案切换胶囊 + 渐变主按钮 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/chipPlanFast"
+            android:layout_width="64dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_chip_active"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="极速 A"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp" />
+
+        <Space android:layout_width="5dp" android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/chipPlanDetail"
+            android:layout_width="64dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="精修 B"
+            android:textColor="@color/ns_text_secondary"
+            android:textSize="12sp" />
+
+        <Space android:layout_width="8dp" android:layout_height="wrap_content" />
+
+        <FrameLayout
+            android:id="@+id/btnGenerateWrap"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_primary"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ProgressBar
+                    android:id="@+id/pbGenerating"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="6dp"
+                    android:indeterminateTint="#FFFFFFFF"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tvGenerateBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="✦ 生成插图"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
 
     <!-- 状态提示 -->
@@ -153,48 +366,95 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="就绪"
-        android:textColor="#BBFFFFFF"
-        android:textSize="11.5sp" />
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="就绪 · 可直接点生成或先换脸调权重"
+        android:textColor="@color/ns_text_muted"
+        android:textSize="11sp" />
 
-    <!-- 成图展示区 -->
-    <ImageView
-        android:id="@+id/ivResult"
+    <!-- 成图展示区（点击全屏看大图） -->
+    <FrameLayout
+        android:id="@+id/resultWrap"
         android:layout_width="match_parent"
-        android:layout_height="320dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:adjustViewBounds="true"
-        android:background="#18FFFFFF"
-        android:contentDescription="生成结果"
-        android:scaleType="fitCenter"
-        android:visibility="gone" />
+        android:background="@drawable/bg_input"
+        android:padding="4dp"
+        android:visibility="gone">
 
+        <ImageView
+            android:id="@+id/ivResult"
+            android:layout_width="match_parent"
+            android:layout_height="330dp"
+            android:adjustViewBounds="true"
+            android:clickable="true"
+            android:contentDescription="生成结果（点击放大）"
+            android:focusable="true"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="8dp"
+            android:background="#88000000"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="2dp"
+            android:text="点击放大"
+            android:textColor="#EEFFFFFF"
+            android:textSize="10sp" />
+    </FrameLayout>
+
+    <!-- 成图操作条 -->
     <LinearLayout
         android:id="@+id/rowResultActions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <Button
+        <TextView
             android:id="@+id/btnSaveAlbum"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
             android:text="保存相册"
+            android:textColor="@color/ns_text_primary"
             android:textSize="12sp" />
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="wrap_content" />
+        <Space android:layout_width="6dp" android:layout_height="wrap_content" />
 
-        <Button
+        <TextView
+            android:id="@+id/btnPickFaceAgain"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="换张脸"
+            android:textColor="@color/ns_text_primary"
+            android:textSize="12sp" />
+
+        <Space android:layout_width="6dp" android:layout_height="wrap_content" />
+
+        <TextView
             android:id="@+id/btnRegenerate"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_weight="1"
-            android:text="换种子重绘"
+            android:background="@drawable/bg_chip_active"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="再画一张"
+            android:textColor="#FFFFFFFF"
             android:textSize="12sp" />
     </LinearLayout>
 

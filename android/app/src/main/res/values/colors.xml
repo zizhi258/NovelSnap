@@ -1,0 +1,14 @@
+<resources>
+    <color name="ns_bg">#0D0D14</color>
+    <color name="ns_surface">#171722</color>
+    <color name="ns_surface_2">#222233</color>
+    <color name="ns_surface_3">#2B2B40</color>
+    <color name="ns_border">#2BFFFFFF</color>
+    <color name="ns_accent">#E05A80</color>
+    <color name="ns_accent_2">#9858F5</color>
+    <color name="ns_text_primary">#F5F5FA</color>
+    <color name="ns_text_secondary">#A6A6BE</color>
+    <color name="ns_text_muted">#6F6F88</color>
+    <color name="ns_ok">#34D399</color>
+    <color name="ns_warn">#FBBF24</color>
+</resources>

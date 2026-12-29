@@ -11,6 +11,7 @@ data class FaceItem(
     val file: String,
     val label: String,
     val previewUrl: String,
+    val tags: String = "",
     val defaultWeight: Float = 0.7f,
 )
 
@@ -65,6 +66,7 @@ object ApiClient {
                         file = obj.optString("file", ""),
                         label = obj.optString("label", ""),
                         previewUrl = obj.optString("preview_url", ""),
+                        tags = obj.optString("tags", ""),
                         defaultWeight = obj.optDouble("default_weight", 0.7).toFloat(),
                     )
                 )

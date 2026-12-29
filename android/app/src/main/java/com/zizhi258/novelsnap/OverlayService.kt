@@ -1,5 +1,6 @@
 package com.zizhi258.novelsnap
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Environment
@@ -21,17 +23,18 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -52,9 +55,11 @@ class OverlayService : Service() {
     private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelView: View? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var zoomView: View? = null
 
-    private var faces: List<FaceItem> = emptyList()
     private var latestImageBytes: ByteArray? = null
+    private var latestBitmap: Bitmap? = null
     private var generating = false
 
     override fun onCreate() {
@@ -75,6 +80,7 @@ class OverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        removeZoom()
         removePanel()
         removeBubble()
         ioExecutor.shutdownNow()
@@ -99,8 +105,8 @@ class OverlayService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("NovelSnap 划词生图运行中")
-            .setContentText("任意应用划词或点击悬浮球即可配图")
-            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setContentText("任意小说长按选「划词生图」或轻点悬浮球配图")
+            .setSmallIcon(R.drawable.ic_sparkle)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .build()
@@ -114,6 +120,10 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+    private fun screenWidth(): Int = resources.displayMetrics.widthPixels
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun ensureBubble() {
         if (bubbleView != null) return
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
@@ -126,8 +136,8 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 420
+            x = screenWidth() - dp(60)
+            y = dp(240)
         }
 
         var downX = 0f
@@ -144,6 +154,7 @@ class OverlayService : Service() {
                     startX = params.x
                     startY = params.y
                     moved = false
+                    view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80).start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -155,10 +166,13 @@ class OverlayService : Service() {
                     wm.updateViewLayout(view, params)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
                     if (!moved) {
                         val clip = readClipboardText()
                         openPanel(initialText = clip)
+                    } else {
+                        snapBubbleToEdge(view, params)
                     }
                     true
                 }
@@ -169,6 +183,27 @@ class OverlayService : Service() {
         wm.addView(view, params)
         bubbleView = view
         bubbleParams = params
+    }
+
+    /** 松手自动平滑吸附到屏幕左/右边缘，不遮挡小说正文。 */
+    private fun snapBubbleToEdge(view: View, params: WindowManager.LayoutParams) {
+        val margin = dp(10)
+        val width = screenWidth()
+        val bubbleW = view.width.takeIf { it > 0 } ?: dp(48)
+        val targetX = if (params.x + bubbleW / 2 < width / 2) margin else width - bubbleW - margin
+        val anim = ValueAnimator.ofInt(params.x, targetX).apply {
+            duration = 200
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { va ->
+                if (bubbleView == null) return@addUpdateListener
+                params.x = va.animatedValue as Int
+                try {
+                    wm.updateViewLayout(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        anim.start()
     }
 
     private fun removeBubble() {
@@ -189,7 +224,18 @@ class OverlayService : Service() {
             }
         }
         panelView = null
+        panelParams = null
         bubbleView?.visibility = View.VISIBLE
+    }
+
+    private fun removeZoom() {
+        zoomView?.let {
+            try {
+                wm.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        zoomView = null
     }
 
     private fun readClipboardText(): String {
@@ -217,97 +263,231 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = dp(56)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
+        // 支持按住顶部把手自由上下拖动整个面板
+        val dragBar = view.findViewById<View>(R.id.panelDragBar)
+        var pDownX = 0f
+        var pDownY = 0f
+        var pStartX = 0
+        var pStartY = 0
+        dragBar.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    pDownX = event.rawX
+                    pDownY = event.rawY
+                    pStartX = params.x
+                    pStartY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = pStartX + (event.rawX - pDownX).toInt()
+                    params.y = (pStartY + (event.rawY - pDownY).toInt()).coerceAtLeast(dp(12))
+                    wm.updateViewLayout(view, params)
+                    true
+                }
+                else -> false
+            }
+        }
+
         val etExcerpt = view.findViewById<EditText>(R.id.etExcerpt)
-        val spFaceLora = view.findViewById<Spinner>(R.id.spFaceLora)
+        val btnClearText = view.findViewById<View>(R.id.btnClearText)
+        val rowFacePickerToggle = view.findViewById<View>(R.id.rowFacePickerToggle)
         val ivFaceThumb = view.findViewById<ImageView>(R.id.ivFaceThumb)
+        val tvFaceThumbPlaceholder = view.findViewById<TextView>(R.id.tvFaceThumbPlaceholder)
+        val tvFaceTitle = view.findViewById<TextView>(R.id.tvFaceTitle)
+        val tvFaceSubtitle = view.findViewById<TextView>(R.id.tvFaceSubtitle)
+        val tvToggleFaceBtn = view.findViewById<TextView>(R.id.tvToggleFaceBtn)
+        val rvOverlayFaces = view.findViewById<RecyclerView>(R.id.rvOverlayFaces)
+
         val tvWeight = view.findViewById<TextView>(R.id.tvWeight)
         val sbWeight = view.findViewById<SeekBar>(R.id.sbWeight)
-        val spPlan = view.findViewById<Spinner>(R.id.spPlan)
-        val btnGenerate = view.findViewById<Button>(R.id.btnGenerate)
-        val btnCollapse = view.findViewById<Button>(R.id.btnCollapse)
-        val btnPasteClip = view.findViewById<Button>(R.id.btnPasteClip)
+        val quickWeights = listOf(
+            0.5f to view.findViewById<TextView>(R.id.qw05),
+            0.7f to view.findViewById<TextView>(R.id.qw07),
+            0.85f to view.findViewById<TextView>(R.id.qw085),
+            1.0f to view.findViewById<TextView>(R.id.qw10),
+        )
+
+        val chipPlanFast = view.findViewById<TextView>(R.id.chipPlanFast)
+        val chipPlanDetail = view.findViewById<TextView>(R.id.chipPlanDetail)
+        val btnGenerateWrap = view.findViewById<View>(R.id.btnGenerateWrap)
+        val pbGenerating = view.findViewById<ProgressBar>(R.id.pbGenerating)
+        val tvGenerateBtn = view.findViewById<TextView>(R.id.tvGenerateBtn)
+
+        val btnCollapse = view.findViewById<View>(R.id.btnCollapse)
+        val btnPasteClip = view.findViewById<View>(R.id.btnPasteClip)
         val tvStatus = view.findViewById<TextView>(R.id.tvPanelStatus)
+        val resultWrap = view.findViewById<View>(R.id.resultWrap)
         val ivResult = view.findViewById<ImageView>(R.id.ivResult)
         val rowActions = view.findViewById<LinearLayout>(R.id.rowResultActions)
-        val btnSaveAlbum = view.findViewById<Button>(R.id.btnSaveAlbum)
-        val btnRegenerate = view.findViewById<Button>(R.id.btnRegenerate)
+        val btnSaveAlbum = view.findViewById<View>(R.id.btnSaveAlbum)
+        val btnPickFaceAgain = view.findViewById<View>(R.id.btnPickFaceAgain)
+        val btnRegenerate = view.findViewById<View>(R.id.btnRegenerate)
 
-        if (initialText.isNotBlank()) {
-            etExcerpt.setText(initialText)
+        if (initialText.isNotBlank()) etExcerpt.setText(initialText)
+        btnClearText.setOnClickListener { etExcerpt.setText("") }
+
+        // 方案切换分段胶囊
+        fun updatePlanUi() {
+            val fast = Prefs.getPlan(this) != "detail"
+            chipPlanFast.setBackgroundResource(if (fast) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            chipPlanFast.setTextColor(
+                if (fast) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this, R.color.ns_text_secondary)
+            )
+            chipPlanDetail.setBackgroundResource(if (!fast) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            chipPlanDetail.setTextColor(
+                if (!fast) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this, R.color.ns_text_secondary)
+            )
+        }
+        updatePlanUi()
+        chipPlanFast.setOnClickListener {
+            Prefs.setPlan(this, "fast")
+            updatePlanUi()
+        }
+        chipPlanDetail.setOnClickListener {
+            Prefs.setPlan(this, "detail")
+            updatePlanUi()
         }
 
-        // Plan selector
-        val planLabels = listOf("方案A · 极速VSR", "方案B · 细节拉满")
-        val planValues = listOf("fast", "detail")
-        spPlan.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, planLabels)
-        val savedPlanIdx = planValues.indexOf(Prefs.getPlan(this)).coerceAtLeast(0)
-        spPlan.setSelection(savedPlanIdx)
-        spPlan.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                Prefs.setPlan(this@OverlayService, planValues[pos])
+        // 权重滑块 + 4 档快捷胶囊
+        fun updateWeightUi(w: Float, updateSeekBar: Boolean = true) {
+            val clamped = w.coerceIn(0f, 1.5f)
+            tvWeight.text = String.format("权重 %.2f", clamped)
+            if (updateSeekBar) sbWeight.progress = (clamped * 20).toInt()
+            for ((preset, tv) in quickWeights) {
+                val on = abs(preset - clamped) < 0.01f
+                tv.setBackgroundResource(if (on) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                tv.setTextColor(
+                    if (on) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this, R.color.ns_text_secondary)
+                )
             }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-
-        // Weight SeekBar (0..30 => 0.00..1.50 step 0.05)
-        val savedWeight = Prefs.getFaceWeight(this).coerceIn(0f, 1.5f)
-        sbWeight.progress = (savedWeight * 20).toInt()
-        tvWeight.text = String.format("权重 %.2f", savedWeight)
+        updateWeightUi(Prefs.getFaceWeight(this))
         sbWeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
                 val w = progress * 0.05f
-                tvWeight.text = String.format("权重 %.2f", w)
                 Prefs.setFaceWeight(this@OverlayService, w)
+                updateWeightUi(w, updateSeekBar = false)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
-
-        // Populate Face LoRA Spinner
-        fun bindFaceSpinner(items: List<FaceItem>) {
-            val entries = mutableListOf(
-                FaceItem("", "随机人脸 LoRA", ""),
-                FaceItem("none", "不使用人脸 LoRA", "")
-            )
-            entries.addAll(items)
-            val labels = entries.map { it.label }
-            spFaceLora.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            val savedFace = Prefs.getFaceLora(this)
-            val idx = entries.indexOfFirst { it.file == savedFace }.coerceAtLeast(0)
-            spFaceLora.setSelection(idx)
-            spFaceLora.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                    val chosen = entries[pos]
-                    Prefs.setFaceLora(this@OverlayService, chosen.file)
-                    if (chosen.previewUrl.isBlank()) {
-                        ivFaceThumb.setImageDrawable(null)
-                    } else {
-                        val base = Prefs.getServerUrl(this@OverlayService)
-                        ioExecutor.execute {
-                            val bmp = ApiClient.fetchPreviewBitmap(base, chosen.previewUrl)
-                            mainHandler.post { ivFaceThumb.setImageBitmap(bmp) }
-                        }
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
+        for ((preset, tv) in quickWeights) {
+            tv.setOnClickListener {
+                Prefs.setFaceWeight(this, preset)
+                updateWeightUi(preset)
             }
         }
 
-        bindFaceSpinner(faces)
+        // 当前人脸预览行刷新
+        fun updateCurrentFacePreview() {
+            val file = Prefs.getFaceLora(this)
+            val base = Prefs.getServerUrl(this)
+            when (file) {
+                "" -> {
+                    tvFaceTitle.text = "随机人脸 LoRA"
+                    tvFaceSubtitle.text = "每次按随机种子抽取 · 点击展开图鉴"
+                    ivFaceThumb.setImageDrawable(null)
+                    tvFaceThumbPlaceholder.text = "✦"
+                    tvFaceThumbPlaceholder.visibility = View.VISIBLE
+                }
+                "none" -> {
+                    tvFaceTitle.text = "不使用人脸 LoRA"
+                    tvFaceSubtitle.text = "纯底模生成 · 点击展开图鉴"
+                    ivFaceThumb.setImageDrawable(null)
+                    tvFaceThumbPlaceholder.text = "✕"
+                    tvFaceThumbPlaceholder.visibility = View.VISIBLE
+                }
+                else -> {
+                    val item = BitmapCache.cachedFaces.firstOrNull { it.file.equals(file, true) }
+                    tvFaceTitle.text = item?.label ?: file.removeSuffix(".safetensors")
+                    tvFaceSubtitle.text = item?.tags?.ifBlank { file } ?: file
+                    val previewUrl = item?.previewUrl.orEmpty()
+                    if (previewUrl.isNotBlank() && base.isNotBlank()) {
+                        tvFaceThumbPlaceholder.visibility = View.GONE
+                        BitmapCache.load(base, previewUrl) { _, bmp ->
+                            if (bmp != null) {
+                                ivFaceThumb.setImageBitmap(bmp)
+                            } else {
+                                tvFaceThumbPlaceholder.visibility = View.VISIBLE
+                            }
+                        }
+                    } else {
+                        ivFaceThumb.setImageDrawable(null)
+                        tvFaceThumbPlaceholder.text = "✦"
+                        tvFaceThumbPlaceholder.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+
+        var faceGridExpanded = false
+        fun setFaceGridVisible(visible: Boolean) {
+            faceGridExpanded = visible
+            rvOverlayFaces.visibility = if (visible) View.VISIBLE else View.GONE
+            tvToggleFaceBtn.text = if (visible) "收起 ▴" else "换脸 ▾"
+            if (visible) {
+                resultWrap.visibility = View.GONE
+                rowActions.visibility = View.GONE
+            } else if (latestBitmap != null) {
+                resultWrap.visibility = View.VISIBLE
+                rowActions.visibility = View.VISIBLE
+            }
+        }
+
+        rvOverlayFaces.layoutManager = GridLayoutManager(this, 3)
+        val gridAdapter = FaceGridAdapter(
+            baseUrlProvider = { Prefs.getServerUrl(this) },
+            onSelect = { chosen ->
+                Prefs.setFaceLora(this, chosen.file)
+                updateCurrentFacePreview()
+                setFaceGridVisible(false)
+            },
+        )
+        rvOverlayFaces.adapter = gridAdapter
+
+        fun buildGridEntries(list: List<FaceItem>): List<FaceItem> {
+            val entries = mutableListOf(
+                FaceItem("", "随机人脸", "", "按种子随机"),
+                FaceItem("none", "不使用", "", "纯底模"),
+            )
+            entries.addAll(list)
+            return entries
+        }
+
+        gridAdapter.submit(buildGridEntries(BitmapCache.cachedFaces), Prefs.getFaceLora(this))
+        updateCurrentFacePreview()
+
         val serverUrl = Prefs.getServerUrl(this)
-        if (faces.isEmpty() && serverUrl.isNotBlank()) {
+        if (BitmapCache.cachedFaces.isEmpty() && serverUrl.isNotBlank()) {
             ioExecutor.execute {
                 try {
                     val fetched = ApiClient.fetchFaces(serverUrl)
-                    faces = fetched
-                    mainHandler.post { bindFaceSpinner(fetched) }
+                    BitmapCache.cachedFaces = fetched
+                    mainHandler.post {
+                        gridAdapter.submit(buildGridEntries(fetched), Prefs.getFaceLora(this))
+                        updateCurrentFacePreview()
+                    }
                 } catch (_: Exception) {
                 }
             }
+        }
+
+        rowFacePickerToggle.setOnClickListener { setFaceGridVisible(!faceGridExpanded) }
+        btnPickFaceAgain.setOnClickListener { setFaceGridVisible(true) }
+
+        fun setGeneratingUi(running: Boolean) {
+            generating = running
+            btnGenerateWrap.isEnabled = !running
+            btnGenerateWrap.alpha = if (running) 0.7f else 1f
+            pbGenerating.visibility = if (running) View.VISIBLE else View.GONE
+            tvGenerateBtn.text = if (running) "正在绘制…" else "✦ 生成插图"
         }
 
         fun triggerGenerate() {
@@ -326,36 +506,32 @@ class OverlayService : Service() {
             val faceFile = Prefs.getFaceLora(this)
             val weight = Prefs.getFaceWeight(this)
 
-            generating = true
-            btnGenerate.isEnabled = false
-            btnRegenerate.isEnabled = false
-            tvStatus.text = "正在提交电脑端 ComfyUI 生成…"
+            setFaceGridVisible(false)
+            setGeneratingUi(true)
+            tvStatus.text = "正在提交本机 ComfyUI（${if (plan == "detail") "方案B 精修" else "方案A 极速"}）…"
 
             ioExecutor.execute {
                 try {
                     val res = ApiClient.generate(base, excerpt, plan, faceFile, weight)
                     latestImageBytes = res.bytes
+                    latestBitmap = res.bitmap
                     mainHandler.post {
                         ivResult.setImageBitmap(res.bitmap)
-                        ivResult.visibility = View.VISIBLE
+                        resultWrap.visibility = View.VISIBLE
                         rowActions.visibility = View.VISIBLE
-                        tvStatus.text = "生成完成（${res.elapsed}s · ${res.faceLora} ×${String.format("%.2f", weight)}）"
-                        generating = false
-                        btnGenerate.isEnabled = true
-                        btnRegenerate.isEnabled = true
+                        tvStatus.text = "完成 · ${res.elapsed}s · ${res.faceLora} ×${String.format("%.2f", weight)}"
+                        setGeneratingUi(false)
                     }
                 } catch (e: Exception) {
                     mainHandler.post {
-                        tvStatus.text = "失败：${e.message}"
-                        generating = false
-                        btnGenerate.isEnabled = true
-                        btnRegenerate.isEnabled = true
+                        tvStatus.text = "出图失败：${e.message}"
+                        setGeneratingUi(false)
                     }
                 }
             }
         }
 
-        btnGenerate.setOnClickListener { triggerGenerate() }
+        btnGenerateWrap.setOnClickListener { triggerGenerate() }
         btnRegenerate.setOnClickListener { triggerGenerate() }
         btnCollapse.setOnClickListener { removePanel() }
         btnPasteClip.setOnClickListener {
@@ -367,14 +543,40 @@ class OverlayService : Service() {
                 tvStatus.text = "剪贴板为空"
             }
         }
+        ivResult.setOnClickListener {
+            latestBitmap?.let { openZoomOverlay(it) }
+        }
         btnSaveAlbum.setOnClickListener {
             val bytes = latestImageBytes ?: return@setOnClickListener
             val ok = saveJpegToGallery(bytes)
-            Toast.makeText(this, if (ok) "已保存到相册 NovelSnap" else "保存失败", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (ok) "已保存到相册 Pictures/NovelSnap" else "保存失败", Toast.LENGTH_SHORT).show()
         }
 
         wm.addView(view, params)
         panelView = view
+        panelParams = params
+    }
+
+    private fun openZoomOverlay(bmp: Bitmap) {
+        removeZoom()
+        val view = LayoutInflater.from(this).inflate(R.layout.overlay_zoom, null)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        view.findViewById<ImageView>(R.id.ivZoomImage).setImageBitmap(bmp)
+        view.findViewById<View>(R.id.zoomBackdrop).setOnClickListener { removeZoom() }
+        view.findViewById<View>(R.id.btnZoomClose).setOnClickListener { removeZoom() }
+        view.findViewById<View>(R.id.btnZoomSave).setOnClickListener {
+            val bytes = latestImageBytes ?: return@setOnClickListener
+            val ok = saveJpegToGallery(bytes)
+            Toast.makeText(this, if (ok) "已保存到相册 Pictures/NovelSnap" else "保存失败", Toast.LENGTH_SHORT).show()
+        }
+        wm.addView(view, params)
+        zoomView = view
     }
 
     private fun saveJpegToGallery(bytes: ByteArray): Boolean {
